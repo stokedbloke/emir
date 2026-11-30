@@ -366,6 +366,13 @@ export default function TalkToMyself() {
   // 🗑️ DEAD CODE: This counts speech errors but the count isn't displayed - could be simplified to just show/hide the error message
   // Removed speechErrorCount - no longer penalizing natural speech pauses
   const [speechRecognitionError, setSpeechRecognitionError] = useState<string | null>(null);
+  // Whether this browser can hear "I'm complete". Assumed until checked on load.
+  const [canEndByVoice, setCanEndByVoice] = useState(true);
+  useEffect(() => {
+    setCanEndByVoice("webkitSpeechRecognition" in window || "SpeechRecognition" in window);
+  }, []);
+  // Counts taps on the microphone during a reflection; each one replays the highlight.
+  const [completeHintFlash, setCompleteHintFlash] = useState(0);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
   // Removed MAX_SPEECH_ERRORS - no longer penalizing natural speech pauses
   // 🗑️ DEAD CODE: These voice selection variables are set but never used for actual voice selection - can be removed
@@ -1120,6 +1127,17 @@ export default function TalkToMyself() {
     // Release mic ASAP so iOS clears system "in-call/mic-in-use" state
     // Note: processAudio will be called by MediaRecorder's onstop handler
     releaseMicrophone();
+  }
+
+  // Tapping the microphone during a reflection does not end it: the way to
+  // finish is to say "I'm complete". A tap draws attention to those words
+  // instead. Only where the browser cannot listen for them does a tap finish.
+  const handleTapWhileRecording = () => {
+    if (!canEndByVoice || !recognitionRef.current) {
+      stopRecording();
+      return;
+    }
+    setCompleteHintFlash((count) => count + 1);
   }
 
   const startSpeechRecognition = () => {
@@ -2823,8 +2841,8 @@ export default function TalkToMyself() {
           </div>
         )}
 
-        <div className="relative max-w-7xl mx-auto px-6 py-12">
-          <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-8">
+        <div className="relative max-w-7xl mx-auto px-6 py-6">
+          <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
             {/* Tab Navigation */}
             <div className="flex justify-center">
               {visibleTabs > 1 && (
@@ -2956,18 +2974,19 @@ export default function TalkToMyself() {
             )}
 
             {/* Recording Tab */}
-            <TabsContent value="record" className="space-y-8">
+            <TabsContent value="record" className="space-y-6">
               <Card className="bg-white/80 backdrop-blur-xl border-0 shadow-2xl rounded-3xl overflow-hidden">
-                <CardContent className="p-16">
-                  <div className="flex flex-col items-center space-y-12">
+                <CardContent className="p-6 sm:p-10">
+                  <div className="flex flex-col items-center space-y-7">
                     {/* Recording Button */}
                     <div className="relative">
                       <Button
-                        onClick={isRecording ? stopRecording : () => startRecording()}
+                        onClick={isRecording ? handleTapWhileRecording : () => startRecording()}
+                        aria-label={isRecording ? (canEndByVoice ? "Recording. Say \"I'm complete\" to finish" : "Finish recording") : "Start recording"}
                         disabled={isProcessing || isAudioReady}
                         size="lg"
                         className={cn(
-                          "w-40 h-40 rounded-full transition-all duration-500 shadow-2xl border-4",
+                          "w-32 h-32 rounded-full transition-all duration-500 shadow-2xl border-4",
                           isRecording
                             ? "bg-gradient-to-br from-rose-400 via-pink-500 to-purple-600 border-white/50 transform scale-110"
                             : "bg-gradient-to-br from-purple-500 via-pink-500 to-indigo-600 border-white/30 hover:scale-105 hover:shadow-3xl",
@@ -2990,7 +3009,7 @@ export default function TalkToMyself() {
                       {isRecording && (
                         <div
                           className={cn(
-                            "absolute inset-0 rounded-full border-2 border-white/30 transition-all duration-3000 ease-in-out",
+                            "pointer-events-none absolute inset-0 rounded-full border-2 border-white/30 transition-all duration-3000 ease-in-out",
                             breathingPhase === "inhale" ? "scale-125" : "scale-110",
                           )}
                         ></div>
@@ -2998,8 +3017,8 @@ export default function TalkToMyself() {
                     </div>
 
                     {/* Status Text */}
-                    <div className="text-center space-y-4 max-w-2xl">
-                      <h2 className="text-3xl font-bold text-gray-800">
+                    <div className="text-center space-y-3 max-w-2xl">
+                      <h2 className="text-2xl font-bold text-gray-800">
                         {isRecording
                           ? "I'm here, actively listening to you with care..."
                           : isProcessing
@@ -3010,9 +3029,23 @@ export default function TalkToMyself() {
                                 ? "Your reflection is ready to play"
                                 : "Ready to listen to your voice"}
                       </h2>
-                      <p className="text-lg text-gray-600 leading-relaxed">
+                      <p className="text-base text-gray-600 leading-relaxed" aria-live="polite">
                         {isRecording
-                          ? "Take your time. Breathe deeply. Voice whatever feels right. When you're ready to finish, simply say 'I'm complete' or tap the button."
+                          ? (canEndByVoice
+                              ? <>
+                                  Take your time. Breathe deeply. Voice whatever feels right. When you're ready to finish, simply say{" "}
+                                  <strong
+                                    key={completeHintFlash}
+                                    className={cn(
+                                      "inline-block whitespace-nowrap rounded-lg px-2 py-0.5 font-bold text-purple-700",
+                                      completeHintFlash > 0 && "complete-hint-flash",
+                                    )}
+                                  >
+                                    “I'm complete”
+                                  </strong>
+                                  .
+                                </>
+                              : "Take your time. Breathe deeply. Voice whatever feels right. When you're ready to finish, tap the button.")
                           : isProcessing
                             ? "I'm using AI to transcribe and hear what you've voiced, creating an objective synthesis."
                             : isSpeaking
@@ -3074,9 +3107,21 @@ export default function TalkToMyself() {
   {/* A suggestion to speak to, set by the admin. Stays visible while recording. */}
   {!isProcessing && !processingError && <JournalPrompt compact={isRecording} />}
 
+  {/* Emergency way out if "I'm complete" is not heard. Kept quiet on purpose:
+      saying the words is the intended way to finish. */}
+  {isRecording && canEndByVoice && (
+    <button
+      type="button"
+      onClick={stopRecording}
+      className="text-xs text-gray-400 hover:text-gray-600 hover:underline focus-visible:underline focus-visible:outline-none"
+    >
+      Not being heard? End reflection
+    </button>
+  )}
+
   {/* Gentle guidance */}
   {!isRecording && !isProcessing && !processingError && (
-  <div className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-2xl p-8 max-w-2xl">
+  <div className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-2xl p-5 max-w-2xl">
                         <div className="flex items-start space-x-4">
                           <div className="w-12 h-12 bg-gradient-to-br from-purple-400 to-pink-500 rounded-full flex items-center justify-center flex-shrink-0">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" className="w-8 h-8">
@@ -3092,9 +3137,9 @@ export default function TalkToMyself() {
                               <path d="M30 80 H70 A5 5 0 0 0 75 75 V55 A5 5 0 0 0 70 50 H50 L45 40 V50 H30 A5 5 0 0 0 25 55 V75 A5 5 0 0 0 30 80 Z" fill="#fff" opacity="0.3" />
                             </svg>
                           </div>
-                          <div className="space-y-3">
+                          <div className="space-y-1">
                             <h3 className="font-semibold text-gray-800">A gentle reminder</h3>
-                            <p className="text-gray-600 leading-relaxed">
+                            <p className="text-sm text-gray-600 leading-relaxed">
                               There's no right or wrong way to use this space. You might voice your dreams, process a
                               difficult day, explore your feelings, or simply think out loud. Whatever you choose to share
                               will be private and secure.
@@ -3787,13 +3832,13 @@ export default function TalkToMyself() {
                                 }}
                                 aria-label={playing ? "Stop reading this reflection" : "Read this reflection aloud"}
                                 className={cn(
-                                  "mt-3 rounded-xl",
+                                  "mt-3 h-8 rounded-full px-3 text-xs font-medium shadow-none",
                                   playing
-                                    ? "border-red-200 text-red-600 hover:bg-red-50"
-                                    : "border-purple-300 text-purple-700 hover:bg-purple-50",
+                                    ? "border-red-200 bg-white text-red-600 hover:bg-red-50 hover:text-red-700"
+                                    : "border-purple-200 bg-white text-purple-700 hover:bg-purple-50 hover:text-purple-800",
                                 )}
                               >
-                                {playing ? <MicOff className="mr-2 h-4 w-4" /> : <Volume2 className="mr-2 h-4 w-4" />}
+                                {playing ? <MicOff className="mr-1.5 h-3.5 w-3.5" /> : <Volume2 className="mr-1.5 h-3.5 w-3.5" />}
                                 {preparing ? "Preparing…" : playing ? "Stop" : "Listen"}
                               </Button>
                             );

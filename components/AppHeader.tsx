@@ -25,10 +25,10 @@ export const AppHeader = ({
 }: AppHeaderProps) => {
   return (
     <div className="relative bg-white/60 backdrop-blur-xl border-b border-white/30 sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-6 py-6">
+      <div className="max-w-7xl mx-auto px-6 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-4">
-            <VocalMirrorLogo className="w-12 h-12 rounded-xl shadow-lg" />
+            <VocalMirrorLogo className="w-10 h-10 rounded-xl shadow-lg" />
             <div>
               <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-600 to-indigo-600 bg-clip-text text-transparent">
                 VocalMirror

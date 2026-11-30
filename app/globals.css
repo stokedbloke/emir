@@ -92,3 +92,18 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+/* Draws the eye to the words that end a reflection when the microphone is
+   tapped mid-recording. */
+@keyframes complete-hint-flash {
+  0%, 100% { background-color: rgb(243 232 255); box-shadow: 0 0 0 0 rgb(168 85 247 / 0); transform: scale(1); }
+  25%, 75% { background-color: rgb(233 213 255); box-shadow: 0 0 0 6px rgb(168 85 247 / 0.35); transform: scale(1.12); }
+  50% { background-color: rgb(243 232 255); box-shadow: 0 0 0 2px rgb(168 85 247 / 0.2); transform: scale(1.04); }
+}
+.complete-hint-flash {
+  background-color: rgb(243 232 255);
+  animation: complete-hint-flash 1.4s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .complete-hint-flash { animation: none; box-shadow: 0 0 0 3px rgb(168 85 247 / 0.35); }
+}
