@@ -30,9 +30,9 @@ export function JournalPrompt({ compact = false }: { compact?: boolean }) {
   const prompt = prompts[index % prompts.length]
 
   return (
-    <div className={`w-full max-w-2xl rounded-2xl border border-indigo-100 bg-white/70 text-left ${compact ? "p-5" : "p-8"}`}>
+    <div className={`w-full max-w-2xl rounded-2xl border border-indigo-100 bg-white/70 text-left ${compact ? "p-4" : "p-5"}`}>
       <p className="text-sm font-medium text-indigo-700">Not sure where to start? Here is a suggestion</p>
-      <p className={`mt-2 leading-relaxed text-gray-800 ${compact ? "text-base" : "text-lg"}`} aria-live="polite">
+      <p className={`mt-2 leading-relaxed text-gray-800 text-base`} aria-live="polite">
         “{prompt.text}”
       </p>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
