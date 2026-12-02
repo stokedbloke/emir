@@ -4051,7 +4051,7 @@ export default function TalkToMyself() {
                   <div className="bg-gradient-to-r from-gray-50 to-slate-50 rounded-2xl p-6">
                     <h3 className="text-xl font-semibold text-gray-800 mb-4">Privacy & control</h3>
                     <p className="text-gray-700 leading-relaxed">
-                      No audio is stored. Reflections are disassociated from names and kept anonymous. I can export everything to CSV in one click. Voice clones require explicit consent and are instantly deletable.
+                      No audio is stored. Reflections are disassociated from names and kept anonymous. I can export everything to CSV in one click. Voice clones require explicit consent and are instantly deletable. Google Analytics counts visits and where they came from; it is never sent anything I say or write, and it stays off if my browser asks not to be tracked.
                     </p>
                   </div>
 
