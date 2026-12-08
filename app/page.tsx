@@ -104,7 +104,6 @@ function EmotionEvidence({ emotion, id }: { emotion: EmotionAnalysis; id: string
   };
   return (
     <p ref={panel} id={id} role="status" className="mt-2 border-t border-violet-200 pt-2 text-sm leading-snug text-gray-900">
-      <strong>{emotion.emotion}</strong>{" · "}
       {quote
         ? `Transcript excerpt: “${quote}”`
         : window && Number.isFinite(window.start) && Number.isFinite(window.end)
