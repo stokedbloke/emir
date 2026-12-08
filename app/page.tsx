@@ -103,7 +103,7 @@ function EmotionEvidence({ emotion, id }: { emotion: EmotionAnalysis; id: string
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
   };
   return (
-    <p ref={panel} id={id} role="status" className="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm text-gray-900">
+    <p ref={panel} id={id} role="status" className="mt-2 border-t border-violet-200 pt-2 text-sm leading-snug text-gray-900">
       <strong>{emotion.emotion}</strong>{" · "}
       {quote
         ? `Transcript excerpt: “${quote}”`
@@ -3486,62 +3486,62 @@ export default function TalkToMyself() {
 
             {/* Analysis Tab */}
             {currentSession && (
-              <TabsContent value="analysis" className="space-y-8">
-                <div className="grid gap-8">
+              <TabsContent value="analysis">
+                <div className="grid gap-4">
                   {/* 1. Text-Based Emotion Analysis */}
-                  <Card className="bg-white/80 backdrop-blur-xl border-0 shadow-2xl rounded-3xl overflow-hidden">
-                    <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 p-8">
-                      <CardTitle className="text-2xl text-gray-800 flex items-center space-x-3">
-                        <div className="w-8 h-8 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-lg flex items-center justify-center">
+                  <Card className="bg-white/80 backdrop-blur-xl border-0 shadow-md rounded-2xl overflow-hidden">
+                    <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 p-3 sm:p-4">
+                      <CardTitle className="text-lg text-gray-800 flex items-center gap-2">
+                        <div className="w-6 h-6 shrink-0 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-lg flex items-center justify-center">
                           <FileText className="w-4 h-4 text-white" />
                         </div>
-                        <span>Text-Based Emotion Analysis</span>
+                        <span>In your words</span>
                       </CardTitle>
-                      <CardDescription className="text-gray-600 text-lg">
-                        {/* [CHANGE: 2025-12-14] Updated label for clarity on overlapping emotions */}
-                        The emotions your words express most strongly, up to five. Each is scored on its own, so they can overlap.
+                      <CardDescription className="text-gray-600 text-sm">
+                        The strongest emotions in your transcript. Scores can overlap.
                       </CardDescription>
                     </CardHeader>
-                    <CardContent className="p-8">
+                    <CardContent className="p-3 sm:p-4">
                       {(() => {
                         const textEmotions = (currentSession.emotions || []).filter(e => e.sources?.includes('text'));
                         const evidenceKey = (emotion: EmotionAnalysis) => `${currentSession.id}:text:${emotion.emotion}`;
-                        const selected = textEmotions.find(emotion => evidenceKey(emotion) === activeEvidence);
                         const panelId = `${emotionEvidenceId}-text`;
                         return textEmotions.length > 0 ? (
                           <div data-emotion-evidence>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] items-start gap-2">
                               {textEmotions.map((emotion, index) => (
                                 <div
                                   key={index}
-                                  className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 rounded-2xl p-6 border border-blue-100 hover:shadow-lg transition-all duration-300"
+                                  className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 rounded-xl p-3 border border-blue-100"
                                 >
-                                  <div className="flex items-center justify-between mb-4">
-                                    <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
+                                  <div className="flex items-center justify-between gap-2 mb-2">
+                                    <h3 className="font-semibold text-gray-800 text-sm">{emotion.emotion}</h3>
                                     <Badge variant="secondary" className="bg-blue-100 text-blue-700">
                                       {(emotion.confidence * 100).toFixed(0)}%
                                     </Badge>
                                   </div>
-                                  <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
+                                  <div className="w-full bg-white/60 rounded-full h-1 overflow-hidden">
                                     <div
-                                      className="bg-gradient-to-r from-blue-400 to-indigo-500 h-3 rounded-full transition-all duration-1000 ease-out"
+                                      className="bg-gradient-to-r from-blue-400 to-indigo-500 h-1 rounded-full"
                                       style={{ width: `${emotion.confidence * 100}%` }}
                                     ></div>
                                   </div>
                                   <button
                                     type="button"
-                                    className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-semibold text-violet-900 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
+                                    className="mt-1 inline-flex min-h-8 items-center rounded-md px-2 text-sm font-semibold text-violet-900 underline underline-offset-2 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
                                     aria-label={`Why ${emotion.emotion} showed up`}
-                                    aria-controls={panelId}
+                                    aria-controls={activeEvidence === evidenceKey(emotion) ? `${panelId}-${index}` : undefined}
                                     aria-expanded={activeEvidence === evidenceKey(emotion)}
                                     onClick={() => setActiveEvidence(active => active === evidenceKey(emotion) ? null : evidenceKey(emotion))}
                                   >
                                     {activeEvidence === evidenceKey(emotion) ? "Hide evidence" : "Show evidence"}
                                   </button>
+                                  {activeEvidence === evidenceKey(emotion) && (
+                                    <EmotionEvidence emotion={emotion} id={`${panelId}-${index}`} />
+                                  )}
                                 </div>
                               ))}
                             </div>
-                            {selected && <EmotionEvidence emotion={selected} id={panelId} />}
                           </div>
 
                         ) : (
@@ -3558,60 +3558,59 @@ export default function TalkToMyself() {
                   </Card>
 
                   {/* 2. Audio-Based Emotion Analysis (Valence) */}
-                  <Card className="bg-white/80 backdrop-blur-xl border-0 shadow-2xl rounded-3xl overflow-hidden">
-                    <CardHeader className="bg-gradient-to-r from-orange-50 to-red-50 p-8">
-                      <CardTitle className="text-2xl text-gray-800 flex items-center space-x-3">
-                        <div className="w-8 h-8 bg-gradient-to-br from-orange-400 to-red-500 rounded-lg flex items-center justify-center">
+                  <Card className="bg-white/80 backdrop-blur-xl border-0 shadow-md rounded-2xl overflow-hidden">
+                    <CardHeader className="bg-gradient-to-r from-orange-50 to-red-50 p-3 sm:p-4">
+                      <CardTitle className="text-lg text-gray-800 flex items-center gap-2">
+                        <div className="w-6 h-6 shrink-0 bg-gradient-to-br from-orange-400 to-red-500 rounded-lg flex items-center justify-center">
                           <Waves className="w-4 h-4 text-white" />
                         </div>
-                        <span>Audio-Based Emotion Analysis</span>
+                        <span>In your voice</span>
                       </CardTitle>
-                      <CardDescription className="text-gray-600 text-lg">
-                        {/* [CHANGE: 2025-12-14] Updated label for clarity on probability distribution (adds to 100%) */}
-                        <p className="text-gray-600 mb-4">
-                          The three highest-scoring emotions in the sampled audio.
-                        </p>                </CardDescription>
+                      <CardDescription className="text-gray-600 text-sm">
+                        The three highest scores in the sampled audio.
+                      </CardDescription>
                     </CardHeader>
-                    <CardContent className="p-8">
+                    <CardContent className="p-3 sm:p-4">
                       {(() => {
                         const audioEmotions = (currentSession.emotions || []).filter(e => e.sources?.includes('audio-valence'));
                         const evidenceKey = (emotion: EmotionAnalysis) => `${currentSession.id}:voice:${emotion.emotion}`;
-                        const selected = audioEmotions.find(emotion => evidenceKey(emotion) === activeEvidence);
                         const panelId = `${emotionEvidenceId}-voice`;
                         return audioEmotions.length > 0 ? (
                           <div data-emotion-evidence>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] items-start gap-2">
                               {audioEmotions.slice(0, 3).map((emotion, index) => (
                                 <div
                                   key={index}
-                                  className="bg-gradient-to-br from-orange-50 via-red-50 to-pink-50 rounded-2xl p-6 border border-orange-100 hover:shadow-lg transition-all duration-300"
+                                  className="bg-gradient-to-br from-orange-50 via-red-50 to-pink-50 rounded-xl p-3 border border-orange-100"
                                 >
-                                  <div className="flex items-center justify-between mb-4">
-                                    <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
+                                  <div className="flex items-center justify-between gap-2 mb-2">
+                                    <h3 className="font-semibold text-gray-800 text-sm">{emotion.emotion}</h3>
                                     <Badge variant="secondary" className="bg-orange-100 text-orange-700">
                                       {(emotion.confidence * 100).toFixed(0)}%
                                     </Badge>
                                   </div>
-                                  <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
+                                  <div className="w-full bg-white/60 rounded-full h-1 overflow-hidden">
                                     <div
-                                      className="bg-gradient-to-r from-orange-400 to-red-500 h-3 rounded-full transition-all duration-1000 ease-out"
+                                      className="bg-gradient-to-r from-orange-400 to-red-500 h-1 rounded-full"
                                       style={{ width: `${emotion.confidence * 100}%` }}
                                     ></div>
                                   </div>
                                   <button
                                     type="button"
-                                    className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-semibold text-violet-900 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
+                                    className="mt-1 inline-flex min-h-8 items-center rounded-md px-2 text-sm font-semibold text-violet-900 underline underline-offset-2 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
                                     aria-label={`Why ${emotion.emotion} showed up`}
-                                    aria-controls={panelId}
+                                    aria-controls={activeEvidence === evidenceKey(emotion) ? `${panelId}-${index}` : undefined}
                                     aria-expanded={activeEvidence === evidenceKey(emotion)}
                                     onClick={() => setActiveEvidence(active => active === evidenceKey(emotion) ? null : evidenceKey(emotion))}
                                   >
                                     {activeEvidence === evidenceKey(emotion) ? "Hide evidence" : "Show evidence"}
                                   </button>
+                                  {activeEvidence === evidenceKey(emotion) && (
+                                    <EmotionEvidence emotion={emotion} id={`${panelId}-${index}`} />
+                                  )}
                                 </div>
                               ))}
                             </div>
-                            {selected && <EmotionEvidence emotion={selected} id={panelId} />}
                           </div>
 
                         ) : (
