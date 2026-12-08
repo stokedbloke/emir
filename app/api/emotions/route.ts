@@ -32,20 +32,23 @@ const ATTEMPT_TIMEOUT_MS = 25000;
 
 export const maxDuration = 60;
 
-type Emotion = { emotion: string; confidence: number };
+type Emotion = { emotion: string; confidence: number; quote?: string };
 
-const topEmotions = (items: Array<{ label: string; score: number }>): Emotion[] => {
-  const best = new Map<string, number>();
+const topEmotions = (items: Array<{ label: string; score: number; quote?: string | null }>, text = ""): Emotion[] => {
+  const best = new Map<string, Emotion>();
   for (const item of items) {
     const label = String(item.label || '').toLowerCase().trim();
     if (!(LABELS as readonly string[]).includes(label) || typeof item.score !== 'number') continue;
     const score = Math.min(1, Math.max(0, item.score));
-    if (score >= MIN_SCORE) best.set(label, Math.max(score, best.get(label) ?? 0));
+    if (!Number.isFinite(score) || score < MIN_SCORE || score <= (best.get(label)?.confidence ?? 0)) continue;
+    const quote = item.quote;
+    best.set(label, {
+      emotion: label.charAt(0).toUpperCase() + label.slice(1),
+      confidence: score,
+      ...(quote && quote.trim() && quote.length <= 240 && text.includes(quote) ? { quote } : {}),
+    });
   }
-  return Array.from(best, ([label, score]) => ({
-    emotion: label.charAt(0).toUpperCase() + label.slice(1),
-    confidence: score,
-  }))
+  return Array.from(best.values())
     .sort((a, b) => b.confidence - a.confidence)
     .slice(0, MAX_EMOTIONS);
 };
@@ -67,6 +70,7 @@ async function withGemini(text: string, apiKey: string): Promise<Emotion[]> {
       emotions: z.array(z.object({
         label: z.enum(LABELS),
         score: z.number().min(0).max(1),
+        quote: z.string().nullable(),
       })),
     }),
     prompt: `You rate the emotions a person expresses in a spoken personal reflection.
@@ -77,13 +81,14 @@ Rules:
 - Use only these labels: ${LABELS.join(', ')}.
 - Give each emotion that is clearly present a score from 0 to 1 for how strongly the speaker's own words express it. Scores are independent and do not need to add up to 1.
 - Rate what the words say. Do not guess at feelings the speaker does not express.
+- For each emotion include a short exact quote from the transcript that supports the label. Use null if there is no specific excerpt.
 - Return at most ${MAX_EMOTIONS} emotions, strongest first. If the text is flat or purely factual, return "neutral".
 
 <transcript>
 ${text}
 </transcript>`,
   });
-      return topEmotions(object.emotions);
+      return topEmotions(object.emotions, text);
     } catch (error) {
       lastError = error;
       // Only a hang is worth repeating. Anything else (such as the key's

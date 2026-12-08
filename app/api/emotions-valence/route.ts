@@ -3,6 +3,7 @@
 // seconds. Returns { emotions } strongest first (top 3, or ?limit=N).
 // Environment variables used (private, server-side only):
 //   VALENCE_API_KEY
+//   VALENCE_MODEL (optional provider model ID, defaults to 7emotions)
 //   VALENCE_API_BASE_URL (optional, defaults to https://api.getvalenceai.com)
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -45,7 +46,9 @@ export async function POST(request: NextRequest) {
     // Valence's current address. The earlier AWS address this route used now
     // answers 503 for every request.
     const baseUrl = (process.env.VALENCE_API_BASE_URL || 'https://api.getvalenceai.com').replace(/\/+$/, '');
-    const valenceUrl = `${baseUrl}/v1/discrete/emotion?model=7emotions`;
+    const model = process.env.VALENCE_MODEL?.trim() || '7emotions';
+    const valenceUrl = new URL(`${baseUrl}/v1/discrete/emotion`);
+    valenceUrl.searchParams.set('model', model);
 
     const response = await fetch(valenceUrl, {
       method: 'POST',

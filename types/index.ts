@@ -28,6 +28,8 @@ export interface EmotionAnalysis {
   emotion: string
   confidence: number
   sources?: string[] // Optional for backward compatibility
+  quote?: string
+  window?: { start: number; end: number; approximate?: boolean }
 }
 
 export interface SessionData {

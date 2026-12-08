@@ -10,7 +10,7 @@ declare var process: {
   };
 };
 
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useId } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -90,6 +90,30 @@ type RecordedPiece = {
   done: Promise<void>;
 };
 const wordsIn = (text: string): string[] => (text.trim() ? text.trim().split(/\s+/) : []);
+type VoiceClip = { audio: Blob; window: NonNullable<EmotionAnalysis["window"]> };
+
+function EmotionEvidence({ emotion, id }: { emotion: EmotionAnalysis; id: string }) {
+  const panel = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, [emotion.emotion]);
+  const { quote, window } = emotion;
+  const time = (seconds: number) => {
+    const whole = Math.floor(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  };
+  return (
+    <p ref={panel} id={id} role="status" className="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm text-gray-900">
+      <strong>{emotion.emotion}</strong>{" · "}
+      {quote
+        ? `Transcript excerpt: “${quote}”`
+        : window && Number.isFinite(window.start) && Number.isFinite(window.end)
+          ? `Strongest voice signal: ${window.approximate ? "about " : ""}${time(window.start)}–${time(Math.ceil(window.end))} into the recording.`
+          : "Evidence unavailable for this result."}
+    </p>
+  );
+}
+
 // Up to `count` items spread evenly over the list, always including both ends.
 const spreadOver = <T,>(items: T[], count: number): T[] =>
   items.length <= count
@@ -126,6 +150,22 @@ export default function TalkToMyself() {
   const isMounted = useRef(true);
 
   // All hooks must be declared here, before any return statement
+  const emotionEvidenceId = useId();
+  const [activeEvidence, setActiveEvidence] = useState<string | null>(null);
+  useEffect(() => {
+    if (!activeEvidence) return;
+    const dismiss = (event: PointerEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target instanceof Element && event.target.closest("[data-emotion-evidence]"))) {
+        setActiveEvidence(null);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, [activeEvidence]);
   const [hasPermission, setHasPermission] = useState<boolean | null>(false)
   const [isRecording, setIsRecording] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
@@ -1520,9 +1560,15 @@ export default function TalkToMyself() {
       const startTime = Date.now();
       // A long recording made in pieces is measured from those pieces; decoding
       // all of it at once can exhaust a phone's memory.
-      const pieceBlobs = piecesUsableRef.current && piecesRef.current.length > 1
-        ? piecesRef.current.filter((piece) => piece.blob && piece.seconds >= 10).map((piece) => piece.blob as Blob)
-        : [];
+      const pieceSources: { audio: Blob; start: number }[] = [];
+      if (piecesUsableRef.current && piecesRef.current.length > 1) {
+        let start = 0;
+        for (const piece of piecesRef.current) {
+          if (piece.blob && piece.seconds >= 10) pieceSources.push({ audio: piece.blob, start });
+          start += piece.seconds;
+        }
+      }
+      const pieceBlobs = pieceSources.map(({ audio }) => audio);
       const usePieces = pieceBlobs.length > 1 && currentRecordingTimeRef.current > LONG_RECORDING_SECONDS;
       const [pauses, summary] = await Promise.all([
         usePieces ? analyzeVoiceFromPieces(pieceBlobs, currentRecordingTimeRef.current) : analyzeVoice(audioBlob),
@@ -1550,7 +1596,7 @@ export default function TalkToMyself() {
       console.log(`Essential processing completed in ${processingTime}ms`);
 
       // Start emotion analysis in background - not needed for immediate user experience
-      const emotionPromise = analyzeEmotions(transcript, audioBlob, usePieces ? spreadOver(pieceBlobs, 3) : undefined).catch((err) => {
+      const emotionPromise = analyzeEmotions(transcript, audioBlob, usePieces ? spreadOver(pieceSources, 3) : undefined).catch((err) => {
         console.error("Emotion analysis failed:", err);
         return []; // Return empty array instead of undefined
       });
@@ -2001,7 +2047,7 @@ export default function TalkToMyself() {
   const VALENCE_MIN_SECONDS = 5.2;
   const VALENCE_CLIP_SECONDS = 14;
 
-  const clipsForValence = async (audioBlob: Blob): Promise<Blob[]> => {
+  const clipsForValence = async (audioBlob: Blob): Promise<VoiceClip[]> => {
     let audioContext: AudioContext | null = null;
     try {
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -2024,13 +2070,16 @@ export default function TalkToMyself() {
         // Short recordings are padded with silence up to the minimum length.
         const clip = new Float32Array(Math.max(samples.length, minSamples));
         clip.set(samples);
-        return [monoWav(clip, VALENCE_SAMPLE_RATE)];
+        return [{ audio: monoWav(clip, VALENCE_SAMPLE_RATE), window: { start: 0, end: decoded.duration } }];
       }
       const count = samples.length < clipSamples * 2 ? 2 : 3;
       const lastStart = samples.length - clipSamples;
       return Array.from({ length: count }, (_, index) => {
         const start = Math.round((lastStart * index) / (count - 1));
-        return monoWav(samples.subarray(start, start + clipSamples), VALENCE_SAMPLE_RATE);
+        return {
+          audio: monoWav(samples.subarray(start, start + clipSamples), VALENCE_SAMPLE_RATE),
+          window: { start: start / VALENCE_SAMPLE_RATE, end: Math.min(decoded.duration, (start + clipSamples) / VALENCE_SAMPLE_RATE) },
+        };
       });
     } catch (error) {
       console.error("Could not prepare the recording for voice analysis:", error instanceof Error ? error.message : error);
@@ -2076,7 +2125,7 @@ export default function TalkToMyself() {
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(clip);
     });
-    const response = await fetch(`${API_ENDPOINTS.EMOTIONS_VALENCE}?limit=7`, {
+    const response = await fetch(`${API_ENDPOINTS.EMOTIONS_VALENCE}?limit=10`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ audioBlob: audioBase64 }),
@@ -2088,7 +2137,7 @@ export default function TalkToMyself() {
 
   // clipSources: for a long recording, a few of its pieces to take the voice
   // clips from (one from the middle of each) instead of decoding all of it.
-  const analyzeEmotions = async (text: string, audioBlob?: Blob, clipSources?: Blob[]): Promise<EmotionAnalysis[]> => {
+  const analyzeEmotions = async (text: string, audioBlob?: Blob, clipSources?: { audio: Blob; start: number }[]): Promise<EmotionAnalysis[]> => {
     const combinedEmotions: EmotionAnalysis[] = [];
 
     try {
@@ -2101,9 +2150,7 @@ export default function TalkToMyself() {
 
       if (textResponse.ok) {
         const data = await textResponse.json();
-        console.log("Text emotion analysis result:", data);
         const textEmotions = (data.emotions || []).map((e: any) => ({ ...e, sources: ['text'] }));
-        console.log("Mapped text emotions:", textEmotions);
         combinedEmotions.push(...textEmotions);
       } else {
         console.warn("Text emotion analysis failed:", textResponse.status);
@@ -2115,30 +2162,42 @@ export default function TalkToMyself() {
     // Call Valence audio emotions API (if audio provided)
     if (audioBlob) {
       try {
-        let clips: Blob[];
+        let clips: VoiceClip[];
         if (clipSources) {
           // One piece at a time, to keep memory use down.
           clips = [];
-          for (const source of clipSources) {
-            const found = await clipsForValence(source);
-            if (found.length > 0) clips.push(found[Math.floor(found.length / 2)]);
+          for (const { audio, start } of clipSources) {
+            const found = await clipsForValence(audio);
+            const clip = found[Math.floor(found.length / 2)];
+            if (clip) {
+              clips.push({
+                audio: clip.audio,
+                window: { start: start + clip.window.start, end: start + clip.window.end, approximate: true },
+              });
+            }
           }
         } else {
           clips = await clipsForValence(audioBlob);
         }
-        const results = (await Promise.allSettled(clips.map(valenceEmotionsFor)))
-          .filter((result): result is PromiseFulfilledResult<Array<{ emotion: string; confidence: number }>> =>
-            result.status === "fulfilled" && result.value.length > 0)
-          .map((result) => result.value);
+        const settled = await Promise.allSettled(clips.map(({ audio }) => valenceEmotionsFor(audio)));
+        const results = settled.flatMap((result, index) => result.status === "fulfilled" && result.value.length > 0
+          ? [{ emotions: result.value, window: clips[index].window }]
+          : []);
         if (results.length > 0) {
           // Average each category over the clips that were analysed.
-          const totals = new Map<string, number>();
-          for (const emotions of results) {
+          const totals = new Map<string, { score: number; peak: number; window?: VoiceClip["window"] }>();
+          for (const { emotions, window } of results) {
             for (const { emotion, confidence } of emotions) {
-              totals.set(emotion, (totals.get(emotion) || 0) + confidence / results.length);
+              if (!Number.isFinite(confidence)) continue;
+              const total = totals.get(emotion) ?? { score: 0, peak: 0 };
+              total.score += confidence / results.length;
+              if (confidence > total.peak) Object.assign(total, { peak: confidence, window });
+              totals.set(emotion, total);
             }
           }
-          const audioEmotions = Array.from(totals, ([emotion, confidence]) => ({ emotion, confidence, sources: ['audio-valence'] }))
+          const audioEmotions = Array.from(totals, ([emotion, { score, window }]) => ({
+            emotion, confidence: score, sources: ['audio-valence'], ...(window ? { window } : {}),
+          }))
             .sort((x, y) => y.confidence - x.confidence)
             .slice(0, 3);
           combinedEmotions.push(...(audioEmotions as EmotionAnalysis[]));
@@ -3446,29 +3505,43 @@ export default function TalkToMyself() {
                     <CardContent className="p-8">
                       {(() => {
                         const textEmotions = (currentSession.emotions || []).filter(e => e.sources?.includes('text'));
-                        console.log("UI Rendering - Text Emotions:", textEmotions);
-                        console.log("UI Rendering - All Emotions:", currentSession.emotions);
+                        const evidenceKey = (emotion: EmotionAnalysis) => `${currentSession.id}:text:${emotion.emotion}`;
+                        const selected = textEmotions.find(emotion => evidenceKey(emotion) === activeEvidence);
+                        const panelId = `${emotionEvidenceId}-text`;
                         return textEmotions.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {textEmotions.map((emotion, index) => (
-                              <div
-                                key={index}
-                                className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 rounded-2xl p-6 border border-blue-100 hover:shadow-lg transition-all duration-300"
-                              >
-                                <div className="flex items-center justify-between mb-4">
-                                  <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
-                                  <Badge variant="secondary" className="bg-blue-100 text-blue-700">
-                                    {(emotion.confidence * 100).toFixed(0)}%
-                                  </Badge>
+                          <div data-emotion-evidence>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                              {textEmotions.map((emotion, index) => (
+                                <div
+                                  key={index}
+                                  className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 rounded-2xl p-6 border border-blue-100 hover:shadow-lg transition-all duration-300"
+                                >
+                                  <div className="flex items-center justify-between mb-4">
+                                    <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
+                                    <Badge variant="secondary" className="bg-blue-100 text-blue-700">
+                                      {(emotion.confidence * 100).toFixed(0)}%
+                                    </Badge>
+                                  </div>
+                                  <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
+                                    <div
+                                      className="bg-gradient-to-r from-blue-400 to-indigo-500 h-3 rounded-full transition-all duration-1000 ease-out"
+                                      style={{ width: `${emotion.confidence * 100}%` }}
+                                    ></div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-semibold text-violet-900 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
+                                    aria-label={`Why ${emotion.emotion} showed up`}
+                                    aria-controls={panelId}
+                                    aria-expanded={activeEvidence === evidenceKey(emotion)}
+                                    onClick={() => setActiveEvidence(active => active === evidenceKey(emotion) ? null : evidenceKey(emotion))}
+                                  >
+                                    {activeEvidence === evidenceKey(emotion) ? "Hide evidence" : "Show evidence"}
+                                  </button>
                                 </div>
-                                <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
-                                  <div
-                                    className="bg-gradient-to-r from-blue-400 to-indigo-500 h-3 rounded-full transition-all duration-1000 ease-out"
-                                    style={{ width: `${emotion.confidence * 100}%` }}
-                                  ></div>
-                                </div>
-                              </div>
-                            ))}
+                              ))}
+                            </div>
+                            {selected && <EmotionEvidence emotion={selected} id={panelId} />}
                           </div>
 
                         ) : (
@@ -3496,33 +3569,49 @@ export default function TalkToMyself() {
                       <CardDescription className="text-gray-600 text-lg">
                         {/* [CHANGE: 2025-12-14] Updated label for clarity on probability distribution (adds to 100%) */}
                         <p className="text-gray-600 mb-4">
-                          Top 3 predicted emotions from voice tone. (Showing highest probabilities from 7 total categories summing to 100%)
+                          The three highest-scoring emotions in the sampled audio.
                         </p>                </CardDescription>
                     </CardHeader>
                     <CardContent className="p-8">
                       {(() => {
                         const audioEmotions = (currentSession.emotions || []).filter(e => e.sources?.includes('audio-valence'));
+                        const evidenceKey = (emotion: EmotionAnalysis) => `${currentSession.id}:voice:${emotion.emotion}`;
+                        const selected = audioEmotions.find(emotion => evidenceKey(emotion) === activeEvidence);
+                        const panelId = `${emotionEvidenceId}-voice`;
                         return audioEmotions.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            {audioEmotions.slice(0, 3).map((emotion, index) => (
-                              <div
-                                key={index}
-                                className="bg-gradient-to-br from-orange-50 via-red-50 to-pink-50 rounded-2xl p-6 border border-orange-100 hover:shadow-lg transition-all duration-300"
-                              >
-                                <div className="flex items-center justify-between mb-4">
-                                  <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
-                                  <Badge variant="secondary" className="bg-orange-100 text-orange-700">
-                                    {(emotion.confidence * 100).toFixed(0)}%
-                                  </Badge>
+                          <div data-emotion-evidence>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                              {audioEmotions.slice(0, 3).map((emotion, index) => (
+                                <div
+                                  key={index}
+                                  className="bg-gradient-to-br from-orange-50 via-red-50 to-pink-50 rounded-2xl p-6 border border-orange-100 hover:shadow-lg transition-all duration-300"
+                                >
+                                  <div className="flex items-center justify-between mb-4">
+                                    <h3 className="font-semibold text-gray-800 text-lg">{emotion.emotion}</h3>
+                                    <Badge variant="secondary" className="bg-orange-100 text-orange-700">
+                                      {(emotion.confidence * 100).toFixed(0)}%
+                                    </Badge>
+                                  </div>
+                                  <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
+                                    <div
+                                      className="bg-gradient-to-r from-orange-400 to-red-500 h-3 rounded-full transition-all duration-1000 ease-out"
+                                      style={{ width: `${emotion.confidence * 100}%` }}
+                                    ></div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-semibold text-violet-900 hover:bg-violet-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700 aria-expanded:bg-violet-100"
+                                    aria-label={`Why ${emotion.emotion} showed up`}
+                                    aria-controls={panelId}
+                                    aria-expanded={activeEvidence === evidenceKey(emotion)}
+                                    onClick={() => setActiveEvidence(active => active === evidenceKey(emotion) ? null : evidenceKey(emotion))}
+                                  >
+                                    {activeEvidence === evidenceKey(emotion) ? "Hide evidence" : "Show evidence"}
+                                  </button>
                                 </div>
-                                <div className="w-full bg-white/60 rounded-full h-3 overflow-hidden">
-                                  <div
-                                    className="bg-gradient-to-r from-orange-400 to-red-500 h-3 rounded-full transition-all duration-1000 ease-out"
-                                    style={{ width: `${emotion.confidence * 100}%` }}
-                                  ></div>
-                                </div>
-                              </div>
-                            ))}
+                              ))}
+                            </div>
+                            {selected && <EmotionEvidence emotion={selected} id={panelId} />}
                           </div>
 
                         ) : (
